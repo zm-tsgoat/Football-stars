@@ -1,0 +1,306 @@
+
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+<title>Football Stars</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#091321;color:white;font-family:Arial,sans-serif;overflow:hidden}
+button{border:0;border-radius:12px;padding:13px 20px;font-weight:bold;background:#caff42;color:#101827;cursor:pointer}
+button:active{transform:scale(.96)}
+#menu{height:100vh;overflow:auto;padding:25px;text-align:center;background:radial-gradient(circle at top,#263e59,#091321 65%)}
+h1{font-size:clamp(45px,9vw,85px);line-height:.9;margin:35px 0 12px;color:#caff42;font-weight:1000;font-style:italic}
+.sub{color:#aab8c9;margin-bottom:30px}
+.section{margin:25px auto;max-width:850px}
+.options{display:flex;justify-content:center;gap:12px;flex-wrap:wrap}
+.option{background:#1c3049;color:white;border:2px solid #40546d;min-width:130px}
+.option.active,.player.active{border-color:#caff42}
+.players{display:grid;grid-template-columns:repeat(auto-fit,minmax(115px,1fr));gap:10px;max-width:850px;margin:auto}
+.player{background:#1c3049;color:white;border:2px solid #40546d;padding:12px 5px}
+.face{width:45px;height:45px;border-radius:50%;display:grid;place-items:center;margin:auto auto 8px;color:#111;font-weight:900}
+#game{display:none;width:100vw;height:100vh;background:#091321;padding:8px}
+#bar{height:48px;display:flex;justify-content:space-between;align-items:center;padding:0 8px}
+#score{font-size:25px;font-weight:900}
+#clock{font-size:25px;color:#caff42;font-weight:bold}
+canvas{display:block;width:100%;height:calc(100% - 130px);object-fit:contain;background:#08783d;border:2px solid white;border-radius:10px;touch-action:none}
+#controls{height:75px;display:flex;justify-content:space-between;align-items:center;gap:5px}
+.group{display:flex;gap:6px}
+.control{background:#243750;color:white;min-width:48px;height:49px;padding:8px;font-size:17px;touch-action:none;user-select:none}
+.shoot{background:#caff42;color:#111}.super{background:#ffae36;color:#111}
+#message{position:absolute;inset:0;display:none;align-items:center;justify-content:center;background:#06101bdc;text-align:center}
+#message h2{font-size:55px;color:#caff42;margin:0 0 15px}
+#message p{font-size:24px}
+@media(max-width:500px){#menu{padding:15px}.control{min-width:43px;padding:6px;font-size:14px}#game{padding:4px}canvas{height:calc(100% - 125px)}}
+</style>
+</head>
+<body>
+
+<div id="menu">
+<h1>FOOTBALL<br>STARS</h1>
+<p class="sub">THE ULTIMATE ARCADE FOOTBALL GAME</p>
+
+<div class="section">
+<h3>CHOOSE YOUR GAME MODE</h3>
+<div class="options">
+<button class="option active" onclick="setMode(1,this)">1 VS 1</button>
+<button class="option" onclick="setMode(2,this)">2 VS 2</button>
+<button class="option" onclick="setMode(3,this)">TOURNAMENT</button>
+</div>
+</div>
+
+<div class="section">
+<h3>CHOOSE YOUR PLAYER</h3>
+<div class="players" id="players"></div>
+</div>
+
+<button onclick="startGame()" style="font-size:20px;padding:17px 55px">KICK OFF ⚽</button>
+<p class="sub">Move: A / D or arrows · Jump: W · Shoot: SPACE · Slide: S · Super: E</p>
+</div>
+
+<div id="game">
+<div id="bar">
+<button onclick="goMenu()" style="padding:9px 13px">MENU</button>
+<div id="score">0 - 0</div>
+<div id="clock">60</div>
+</div>
+<canvas id="pitch" width="960" height="540"></canvas>
+<div id="controls">
+<div class="group">
+<button class="control" data-key="left">◀</button>
+<button class="control" data-key="right">▶</button>
+<button class="control" data-key="jump">▲</button>
+</div>
+<div class="group">
+<button class="control" data-key="slide">SLIDE</button>
+<button class="control shoot" data-key="shoot">SHOOT</button>
+<button class="control super" data-key="super">SUPER</button>
+</div>
+</div>
+</div>
+
+<div id="message">
+<div>
+<h2 id="result">YOU WIN!</h2>
+<p id="finalScore"></p>
+<button onclick="goMenu()">CONTINUE</button>
+</div>
+</div>
+
+<script>
+const roster=[
+["MESSI","M","#55c7ff"],["RONALDO","R","#eee"],
+["MBAPPE","M","#3155db"],["HAALAND","H","#e8c84a"],
+["NEYMAR","N","#ed963e"],["SALAH","S","#c83d3d"],
+["BELLINGHAM","B","#eee"],["YAMAL","Y","#48aa79"]
+];
+let selected=0,mode=1;
+const playerBox=document.getElementById("players");
+roster.forEach((p,i)=>{
+ const b=document.createElement("button");
+ b.className="player"+(i===0?" active":"");
+ b.innerHTML=`<div class="face" style="background:${p[2]}">${p[1]}</div><b>${p[0]}</b>`;
+ b.onclick=()=>{
+ selected=i;
+ document.querySelectorAll(".player").forEach(x=>x.classList.remove("active"));
+ b.classList.add("active");
+ };
+ playerBox.appendChild(b);
+});
+function setMode(n,b){
+ mode=n;
+ document.querySelectorAll(".option").forEach(x=>x.classList.remove("active"));
+ b.classList.add("active");
+}
+
+const canvas=document.getElementById("pitch");
+const ctx=canvas.getContext("2d");
+const W=960,H=540,ground=470;
+let players=[],ball,scoreA=0,scoreB=0,time=60;
+let running=false,last=0,frame=0,superCharge=0;
+const keys={left:false,right:false,jump:false,shoot:false,slide:false,super:false};
+function makePlayer(x,team,index,who,ai){
+ return {x,y:ground-27,vx:0,vy:0,team,index,who,ai,face:team===0?1:-1,grounded:true,cool:0,sliding:0};
+}
+function startGame(){
+ document.getElementById("menu").style.display="none";
+ document.getElementById("game").style.display="block";
+ document.getElementById("message").style.display="none";
+ scoreA=0;scoreB=0;time=60;superCharge=0;
+ players=[makePlayer(230,0,0,selected,false),makePlayer(730,1,0,(selected+2)%8,true)];
+ if(mode!==1){
+  players.push(makePlayer(140,0,1,(selected+1)%8,false));
+  players.push(makePlayer(820,1,1,(selected+4)%8,true));
+ }
+ resetBall();
+ document.getElementById("score").textContent="0 - 0";
+ running=true;last=performance.now();
+ cancelAnimationFrame(frame);
+ frame=requestAnimationFrame(loop);
+}
+function resetBall(){
+ ball={x:480,y:270,vx:0,vy:-2,r:15};
+ players.forEach(p=>{
+  p.x=p.team===0?(p.index===0?230:140):(p.index===0?730:820);
+  p.y=ground-27;p.vx=0;p.vy=0;p.grounded=true;
+ });
+}
+function goMenu(){
+ running=false;
+ document.getElementById("game").style.display="none";
+ document.getElementById("menu").style.display="block";
+ document.getElementById("message").style.display="none";
+}
+document.querySelectorAll(".control").forEach(b=>{
+ const k=b.dataset.key;
+ b.addEventListener("pointerdown",e=>{e.preventDefault();keys[k]=true});
+ ["pointerup","pointerleave","pointercancel"].forEach(ev=>b.addEventListener(ev,e=>{e.preventDefault();keys[k]=false}));
+});
+window.addEventListener("keydown",e=>{
+ const k=e.key.toLowerCase();
+ if(["arrowleft","arrowright","arrowup","arrowdown"," "].includes(k))e.preventDefault();
+ if(k==="a"||k==="arrowleft")keys.left=true;
+ if(k==="d"||k==="arrowright")keys.right=true;
+ if(k==="w"||k==="arrowup")keys.jump=true;
+ if(k===" ")keys.shoot=true;
+ if(k==="s"||k==="arrowdown")keys.slide=true;
+ if(k==="e")keys.super=true;
+});
+window.addEventListener("keyup",e=>{
+ const k=e.key.toLowerCase();
+ if(k==="a"||k==="arrowleft")keys.left=false;
+ if(k==="d"||k==="arrowright")keys.right=false;
+ if(k==="w"||k==="arrowup")keys.jump=false;
+ if(k===" ")keys.shoot=false;
+ if(k==="s"||k==="arrowdown")keys.slide=false;
+ if(k==="e")keys.super=false;
+});
+function kick(p,power){
+ if(Math.hypot(ball.x-p.x,ball.y-p.y)<105){
+  ball.vx=p.face*(power?19:12);
+  ball.vy=power?-11:-6;
+ }
+}
+function update(dt){
+ time-=dt;
+ if(time<=0){time=0;endGame();return}
+ players.forEach(p=>{
+  if(p.cool>0)p.cool-=dt;
+  let move=0,jump=false;
+  if(!p.ai&&p.team===0&&p.index===0){
+   move=(keys.right?1:0)-(keys.left?1:0);jump=keys.jump;
+  }else if(p.ai){
+   move=Math.abs(ball.x-p.x)>30?Math.sign(ball.x-p.x):0;
+   jump=ball.y<p.y-45&&Math.abs(ball.x-p.x)<130;
+  }else{
+   move=Math.abs(ball.x-p.x-60)>35?Math.sign(ball.x-p.x-60):0;
+  }
+  p.vx=move*(p.sliding>0?8:4.2);
+  if(move)p.face=move;
+  if(jump&&p.grounded){p.vy=-11;p.grounded=false}
+  p.vy+=.48*dt*60;
+  p.x+=p.vx*dt*60;p.y+=p.vy*dt*60;
+  p.x=Math.max(35,Math.min(W-35,p.x));
+  if(p.y>=ground-27){p.y=ground-27;p.vy=0;p.grounded=true}
+  if(p.sliding>0)p.sliding-=dt;
+  if(!p.ai&&p.team===0&&p.index===0){
+   if(keys.slide&&p.grounded&&p.sliding<=0){p.sliding=.3;p.vx=p.face*9}
+   if(keys.shoot&&p.cool<=0){kick(p,false);p.cool=.3}
+   if(keys.super&&superCharge>=100&&p.cool<=0){kick(p,true);superCharge=0;p.cool=.7}
+  }else if(p.ai&&Math.abs(ball.x-p.x)<70&&Math.abs(ball.y-p.y)<75&&p.cool<=0){
+   kick(p,false);p.cool=.65;
+  }
+  if(p.sliding>0&&Math.hypot(ball.x-p.x,ball.y-p.y)<65){
+   ball.vx=p.face*10;ball.vy=-4;p.sliding=0;
+  }
+ });
+ ball.vy+=.34*dt*60;
+ ball.x+=ball.vx*dt*60;ball.y+=ball.vy*dt*60;
+ ball.vx*=Math.pow(.992,dt*60);
+ if(ball.y+ball.r>ground){ball.y=ground-ball.r;ball.vy*=-.68;if(Math.abs(ball.vy)<1)ball.vy=0}
+ if(ball.y-ball.r<25){ball.y=25+ball.r;ball.vy=Math.abs(ball.vy)*.8}
+ if(ball.x-ball.r<18){ball.x=18+ball.r;ball.vx=Math.abs(ball.vx)*.8}
+ if(ball.x+ball.r>W-18){ball.x=W-18-ball.r;ball.vx=-Math.abs(ball.vx)*.8}
+ players.forEach(p=>{
+  let dx=ball.x-p.x,dy=ball.y-(p.y-8),d=Math.hypot(dx,dy);
+  if(d<p.r+ball.r&&d>0){
+   ball.x=p.x+dx/d*(p.r+ball.r);
+   ball.y=p.y-8+dy/d*(p.r+ball.r);
+   ball.vx+=dx/d*2+p.vx*.25;
+   ball.vy+=dy/d*2-1;
+   if(p.team===0)superCharge=Math.min(100,superCharge+.1);
+  }
+ });
+ if(ball.x<22&&ball.y>250&&ball.y<ground-5){scoreB++;goal()}
+ if(ball.x>W-22&&ball.y>250&&ball.y<ground-5){scoreA++;goal()}
+}
+let pause=0;
+function goal(){
+ document.getElementById("score").textContent=scoreA+" - "+scoreB;
+ pause=1;
+ ball.vx=0;ball.vy=0;
+}
+function endGame(){
+ running=false;
+ const result=scoreA>scoreB?"YOU WIN!":scoreA<scoreB?"CPU WINS":"DRAW!";
+ document.getElementById("result").textContent=result;
+ document.getElementById("finalScore").textContent=scoreA+" - "+scoreB;
+ document.getElementById("message").style.display="flex";
+}
+function drawPitch(){
+ ctx.clearRect(0,0,W,H);
+ ctx.fillStyle="#13884a";ctx.fillRect(0,0,W,H);
+ for(let i=0;i<8;i++){
+  ctx.fillStyle=i%2?"#ffffff09":"#00000009";
+  ctx.fillRect(i*120,0,120,H);
+ }
+ ctx.strokeStyle="white";ctx.lineWidth=4;
+ ctx.strokeRect(18,20,W-36,H-40);
+ ctx.beginPath();ctx.moveTo(480,20);ctx.lineTo(480,H-20);ctx.stroke();
+ ctx.beginPath();ctx.arc(480,270,75,0,Math.PI*2);ctx.stroke();
+ ctx.strokeRect(18,170,120,200);
+ ctx.strokeRect(W-138,170,120,200);
+ ctx.fillStyle="white";ctx.fillRect(0,250,18,120);ctx.fillRect(W-18,250,18,120);
+}
+function drawPlayer(p){
+ const info=roster[p.who];
+ ctx.save();ctx.translate(p.x,p.y);
+ if(p.team===1)ctx.scale(-1,1);
+ if(p.sliding>0)ctx.rotate(-.2);
+ ctx.fillStyle="#0005";ctx.beginPath();ctx.ellipse(0,26,25,7,0,0,Math.PI*2);ctx.fill();
+ ctx.fillStyle=info[2];ctx.beginPath();ctx.roundRect(-18,-39,36,42,8);ctx.fill();
+ ctx.fillStyle="#e7b58d";ctx.beginPath();ctx.arc(0,-49,14,0,Math.PI*2);ctx.fill();
+ ctx.fillStyle="#29201b";ctx.beginPath();ctx.arc(0,-55,14,Math.PI,Math.PI*2);ctx.fill();
+ ctx.fillStyle="#111";ctx.fillRect(-7,-50,3,3);ctx.fillRect(5,-50,3,3);
+ ctx.fillStyle="white";ctx.fillRect(-15,1,12,18);ctx.fillRect(4,1,12,18);
+ ctx.fillStyle="#111";ctx.fillRect(-17,17,15,7);ctx.fillRect(3,17,15,7);
+ ctx.restore();
+ ctx.fillStyle="white";ctx.font="bold 13px Arial";ctx.textAlign="center";
+ ctx.fillText(info[0],p.x,p.y-76);
+}
+function drawBall(){
+ ctx.fillStyle="#0005";ctx.beginPath();ctx.ellipse(ball.x,ground+2,15,5,0,0,Math.PI*2);ctx.fill();
+ ctx.fillStyle="white";ctx.beginPath();ctx.arc(ball.x,ball.y,ball.r,0,Math.PI*2);ctx.fill();
+ ctx.strokeStyle="#172033";ctx.lineWidth=2;ctx.stroke();
+ ctx.fillStyle="#172033";
+ for(let i=0;i<5;i++){let a=i*Math.PI*2/5;ctx.beginPath();ctx.arc(ball.x+Math.cos(a)*7,ball.y+Math.sin(a)*7,3,0,Math.PI*2);ctx.fill()}
+}
+function draw(){
+ drawPitch();players.forEach(drawPlayer);drawBall();
+ ctx.fillStyle="white";ctx.font="bold 14px Arial";ctx.fillText("SUPER",25,35);
+ ctx.fillStyle="#26364a";ctx.fillRect(25,45,130,12);
+ ctx.fillStyle="#caff42";ctx.fillRect(25,45,130*superCharge/100,12);
+}
+function loop(now){
+ if(!running)return;
+ const dt=Math.min((now-last)/1000,.033);last=now;
+ if(pause>0){pause-=dt;if(pause<=0)resetBall()}
+ else update(dt);
+ draw();
+ document.getElementById("clock").textContent=Math.ceil(time);
+ frame=requestAnimationFrame(loop);
+}
+</script>
+</body>
+</html>
